@@ -121,7 +121,7 @@ Teste pelo ingress:
 
 ```bash
 echo "127.0.0.1 app-api.test grafana.test prometheus.test tempo.test loki.test langfuse.test webui.test mcpo.test" | sudo tee -a /etc/hosts
-curl -s http://app-api.test:8080/ready
+curl -i http://app-api.test:8080/ready
 ```
 
 **Passou se** `kubectl get pods -n demo-app-mba` mostra tudo `Running` e o `/ready` responde `connected`. Para acompanhar visualmente, rode `k9s -n demo-app-mba`.
@@ -313,6 +313,7 @@ kubectl apply -f k8s/deployment.yaml
 | `namespaces "demo-app-mba" not found` | Ordem do `apply` | Siga a ordem da etapa 3 |
 | `no matches for kind "PrometheusRule"` | Falta a definição | Instale-a, como na etapa 3 |
 | `ImagePullBackOff` ou `ErrImageNeverPull` | Imagem fora do k3d | `k3d image import <imagem> -c mba-cluster` |
+| `no available server` | Nenhum pod do app pronto | `kubectl get pods -n demo-app-mba`; veja a tabela da etapa 3.3 do [passo a passo](passo-a-passo.md) |
 | `port is already allocated` | Porta ocupada | `lsof -i :<porta>` e encerre o que estiver usando |
 | `externally-managed-environment` no runner | `.venv` inativo ao configurar | Ative o `.venv` e refaça o 5.4 |
 | `app-api.test` não resolve | Falta no `/etc/hosts` | Refaça o comando da etapa 3 |

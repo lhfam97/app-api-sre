@@ -130,6 +130,11 @@ A cópia do `test_items.py` traz a versão corrigida, porque a original desse co
 
 Daqui em diante, os comandos rodam na raiz de `app-api-pratica`.
 
+**Prefere trabalhar direto no `app-api-sre`?** Funciona, mas os arquivos já existem e a IA vai sobrescrevê-los. Crie uma branch antes, com `git switch -c pratica`, e compare com `git diff main` em vez de `diff ../app-api-sre/...`. Nesse caso:
+
+- pule os comandos `cp ../app-api-sre/...` e troque os `kubectl apply -f ../app-api-sre/k8s/...` por `git restore --source main k8s/networkpolicy.yaml` seguido do `apply` normal
+- pule o `gh repo create` do 5.1, porque o repositório já existe, e leia o aviso sobre repositório público
+
 ## Parte 2: App e containers
 
 ### 2.1 Rodar o app local
@@ -145,10 +150,12 @@ python3 -m app.main
 Em outro terminal:
 
 ```bash
-curl -s http://localhost:8000/ready
+curl -i http://localhost:8000/ready
 ```
 
 Deve responder `"database":"connected"`. O aviso `Alembic: migration failed` é esperado: falta o `psycopg2`, e o app cria as tabelas de outro jeito.
+
+Se aparecer `Transient error ... port=4318`, você está no `app-api-sre`, que já tem telemetria. O app funciona normalmente. Para esconder o aviso até a parte 6, inicie com `OTEL_SDK_DISABLED=true python3 -m app.main`.
 
 Pare o app com Ctrl+C e libere as portas:
 
@@ -251,6 +258,8 @@ diff Dockerfile ../app-api-sre/Dockerfile
 
 O que conferir: dois estágios, usuário `mbauser` sem root, `HEALTHCHECK` e nenhuma senha no arquivo. As variáveis `OTEL_*` só aparecem no pronto; você as adiciona na parte 6.
 
+Mudou o Dockerfile ou o código depois? Repita o `docker build`. Da parte 3 em diante, repita também o `import` e o `rollout restart` do 3.3.
+
 ### 2.3 Gerar o docker-compose
 
 ```text
@@ -334,7 +343,7 @@ FORMATO DE SAÍDA: Crie o arquivo `docker-compose.yml` diretamente na raiz do re
 ```bash
 docker compose up -d --build
 docker compose ps
-curl -s http://localhost:8000/ready
+curl -i http://localhost:8000/ready
 docker compose down
 ```
 
@@ -354,9 +363,10 @@ git commit -m "feat: containers"
 ```bash
 k3d cluster create mba-cluster --agents 2 --port '8080:80@loadbalancer' --wait
 kubectl get nodes
+docker ps --filter name=k3d --format '{{.Names}} {{.Ports}}'
 ```
 
-São 3 nós. A porta 8080 do Mac leva ao ingress do cluster; sem ela, as URLs `*.test:8080` não abrem.
+Devem aparecer 3 nós `Ready` e, na última saída, `0.0.0.0:8080->80/tcp`. Essa porta leva ao ingress do cluster; sem ela, as URLs `*.test:8080` não abrem.
 
 ### 3.2 Gerar os manifestos
 
@@ -473,6 +483,7 @@ MANIFESTS A GERAR:
    - Ingress rules:
      * Allow from pods with tier=frontend on port 8000
      * Allow from pods with app=prometheus on port 8000 (para scrape /metrics)
+     * Allow from namespace with label kubernetes.io/metadata.name=kube-system on port 8000 (Traefik, que atende o Ingress)
    - Egress rules:
      * Allow DNS (port 53 UDP/TCP) to namespace with label kubernetes.io/metadata.name=kube-system
      * Allow PostgreSQL (port 5432 TCP) to pods with app=postgresql
@@ -488,6 +499,13 @@ MANIFESTS A GERAR:
    - Type: Opaque
    - Data: POSTGRES_USER e POSTGRES_PASSWORD (base64 encoded)
 
+9. ingress.yaml — Ingress "app-api-ingress":
+   - apiVersion: networking.k8s.io/v1
+   - Namespace: demo-app-mba
+   - Annotation: traefik.ingress.kubernetes.io/router.entrypoints: web
+   - Host: app-api.test
+   - Path: / (pathType: Prefix) → Service app-api-service, porta 8000
+
 ORDEM DE APLICAÇÃO (importante para k3d):
 1. kubectl apply -f k8s/namespace.yaml
 2. kubectl apply -f k8s/configmap.yaml
@@ -499,17 +517,14 @@ ORDEM DE APLICAÇÃO (importante para k3d):
 8. kubectl apply -f k8s/service.yaml
 9. kubectl apply -f k8s/hpa.yaml
 10. kubectl apply -f k8s/networkpolicy.yaml
+11. kubectl apply -f k8s/ingress.yaml
 
-FORMATO DE SAÍDA: Crie os arquivos diretamente: `k8s/namespace.yaml`, `k8s/postgresql-statefulset.yaml`, `k8s/redis-statefulset.yaml`, `k8s/deployment.yaml`, `k8s/service.yaml`, `k8s/hpa.yaml`, `k8s/networkpolicy.yaml`, `k8s/configmap.yaml` e `k8s/secret.yaml`. Não explique o código, apenas gere os arquivos completos. Todos os manifests DEVEM incluir `namespace: demo-app-mba`.
+FORMATO DE SAÍDA: Crie os arquivos diretamente: `k8s/namespace.yaml`, `k8s/postgresql-statefulset.yaml`, `k8s/redis-statefulset.yaml`, `k8s/deployment.yaml`, `k8s/service.yaml`, `k8s/hpa.yaml`, `k8s/networkpolicy.yaml`, `k8s/configmap.yaml`, `k8s/secret.yaml` e `k8s/ingress.yaml`. Não explique o código, apenas gere os arquivos completos. Todos os manifests DEVEM incluir `namespace: demo-app-mba`.
 ````
 
 </details>
 
-São 9 arquivos em `k8s/`. O ingress foi feito à mão na aula, então copie o pronto:
-
-```bash
-cp ../app-api-sre/k8s/ingress.yaml k8s/
-```
+São 10 arquivos em `k8s/`. O prompt difere do original em dois pontos: na aula, o ingress foi criado à mão mais tarde, e a NetworkPolicy não liberava o Traefik, que é quem atende o ingress.
 
 Se o `deployment.yaml` tiver `readOnlyRootFilesystem` no `securityContext` do pod, mova para o do container. O Kubernetes recusa no lugar errado, e isso acontece na aula.
 
@@ -527,17 +542,44 @@ kubectl wait --for=condition=ready pod -l app=postgresql -n demo-app-mba --timeo
 kubectl wait --for=condition=ready pod -l app=redis -n demo-app-mba --timeout=180s
 kubectl apply -f k8s/deployment.yaml -f k8s/service.yaml -f k8s/hpa.yaml
 kubectl apply -f k8s/networkpolicy.yaml -f k8s/ingress.yaml
+kubectl rollout status deployment/app-api-deployment -n demo-app-mba --timeout=180s
 kubectl get pods -n demo-app-mba
+```
+
+**Só siga quando os pods estiverem `Running` e `1/1`:** `postgresql-0`, `redis-0` e dois `app-api-deployment-...`. Se algum pod do app não chegar lá:
+
+| STATUS | Causa | O que fazer |
+|---|---|---|
+| `ImagePullBackOff`, `ErrImagePull` | Imagem fora do k3d | Rode o bloco abaixo |
+| `CrashLoopBackOff`, `Error` | O app inicia e cai | `kubectl logs -n demo-app-mba deployment/app-api-deployment --tail=40` |
+| `CreateContainerConfigError` | Falta ConfigMap ou Secret, ou erro no `securityContext` | `kubectl describe pod -l app=app-api -n demo-app-mba` |
+| `Pending` | Falta CPU ou memória | `kubectl describe pod -l app=app-api -n demo-app-mba` |
+
+Para atualizar a imagem no cluster, agora ou sempre que mudar o Dockerfile ou o código:
+
+```bash
+docker build -t app-api:latest .
+k3d image import app-api:latest -c mba-cluster
+kubectl rollout restart deployment/app-api-deployment -n demo-app-mba
+kubectl rollout status deployment/app-api-deployment -n demo-app-mba --timeout=180s
 ```
 
 ### 3.4 Abrir pelo navegador
 
 ```bash
-echo "127.0.0.1 app-api.test grafana.test prometheus.test tempo.test loki.test langfuse.test webui.test mcpo.test" | sudo tee -a /etc/hosts
-curl -s http://app-api.test:8080/ready
+grep -q "app-api.test" /etc/hosts || echo "127.0.0.1 app-api.test grafana.test prometheus.test tempo.test loki.test langfuse.test webui.test mcpo.test" | sudo tee -a /etc/hosts
+curl -i http://app-api.test:8080/ready
 ```
 
-Se der erro 503, confira se o Service se chama `app-api-service`, que é o nome usado pelo ingress. Se der tempo esgotado, a NetworkPolicy gerada pode estar bloqueando: aplique a versão final do curso com `kubectl apply -f ../app-api-sre/k8s/networkpolicy.yaml`.
+Deve vir `200 OK` com `"database":"connected"`. Se não:
+
+| O que aparece | Causa | O que fazer |
+|---|---|---|
+| `Could not resolve host` | O nome não está no `/etc/hosts` | Repita o primeiro comando |
+| `Connection refused` | Cluster parado ou sem a porta 8080 | `k3d cluster start mba-cluster`; se foi criado sem a porta, recrie como no 3.1 |
+| `404 page not found` | Ingress não aplicado | `kubectl apply -f k8s/ingress.yaml` |
+| `no available server` | Nenhum pod do app pronto, ou o Service não se chama `app-api-service` | Volte à tabela do 3.3 |
+| Demora e dá `504` | NetworkPolicy bloqueando | `kubectl apply -f ../app-api-sre/k8s/networkpolicy.yaml` |
 
 Para acompanhar os pods, rode `k9s -n demo-app-mba`.
 
@@ -923,7 +965,7 @@ gh secret set AGENT_PAT
 | `SONAR_HOST_URL` | `http://localhost:9000` |
 | `SONAR_TOKEN` | Token do 5.2 |
 | `LLM_BASE_URL` | `http://localhost:1234/v1` |
-| `LLM_MODEL` | `qwen/qwen3.5-35b-a3b` |
+| `LLM_MODEL` | Nome do modelo que você carregou no 1.4 |
 | `AGENT_PAT` | Token do 5.3 |
 
 ### 5.5 Runner
@@ -1300,13 +1342,18 @@ FORMATO DE SAIDA: Apenas o YAML do workflow, sem explicacao adicional.
 
 </details>
 
-O prompt gera só o workflow. Copie a configuração, o prompt avaliado e os 21 casos de teste, e rode uma vez no seu Mac:
+O prompt gera só o workflow. Copie a configuração, o prompt avaliado e os 21 casos de teste:
 
 ```bash
 mkdir -p prompts
 cp ../app-api-sre/promptfooconfig.yaml .
 cp ../app-api-sre/prompts/system.md prompts/
 cp ../app-api-sre/tests/eval.yaml tests/
+```
+
+No `promptfooconfig.yaml`, o modelo vem depois de `openai:`. Troque pelo que você carregou no 1.4 e rode:
+
+```bash
 OPENAI_API_KEY=lm-studio promptfoo eval --config promptfooconfig.yaml
 ```
 

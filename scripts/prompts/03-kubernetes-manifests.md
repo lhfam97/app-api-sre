@@ -101,6 +101,7 @@ MANIFESTS A GERAR:
    - Ingress rules:
      * Allow from pods with tier=frontend on port 8000
      * Allow from pods with app=prometheus on port 8000 (para scrape /metrics)
+     * Allow from namespace with label kubernetes.io/metadata.name=kube-system on port 8000 (Traefik, que atende o Ingress)
    - Egress rules:
      * Allow DNS (port 53 UDP/TCP) to namespace with label kubernetes.io/metadata.name=kube-system
      * Allow PostgreSQL (port 5432 TCP) to pods with app=postgresql
@@ -116,6 +117,13 @@ MANIFESTS A GERAR:
    - Type: Opaque
    - Data: POSTGRES_USER e POSTGRES_PASSWORD (base64 encoded)
 
+9. ingress.yaml — Ingress "app-api-ingress":
+   - apiVersion: networking.k8s.io/v1
+   - Namespace: demo-app-mba
+   - Annotation: traefik.ingress.kubernetes.io/router.entrypoints: web
+   - Host: app-api.test
+   - Path: / (pathType: Prefix) → Service app-api-service, porta 8000
+
 ORDEM DE APLICAÇÃO (importante para k3d):
 1. kubectl apply -f k8s/namespace.yaml
 2. kubectl apply -f k8s/configmap.yaml
@@ -127,5 +135,6 @@ ORDEM DE APLICAÇÃO (importante para k3d):
 8. kubectl apply -f k8s/service.yaml
 9. kubectl apply -f k8s/hpa.yaml
 10. kubectl apply -f k8s/networkpolicy.yaml
+11. kubectl apply -f k8s/ingress.yaml
 
-FORMATO DE SAÍDA: Crie os arquivos diretamente: `k8s/namespace.yaml`, `k8s/postgresql-statefulset.yaml`, `k8s/redis-statefulset.yaml`, `k8s/deployment.yaml`, `k8s/service.yaml`, `k8s/hpa.yaml`, `k8s/networkpolicy.yaml`, `k8s/configmap.yaml` e `k8s/secret.yaml`. Não explique o código, apenas gere os arquivos completos. Todos os manifests DEVEM incluir `namespace: demo-app-mba`.
+FORMATO DE SAÍDA: Crie os arquivos diretamente: `k8s/namespace.yaml`, `k8s/postgresql-statefulset.yaml`, `k8s/redis-statefulset.yaml`, `k8s/deployment.yaml`, `k8s/service.yaml`, `k8s/hpa.yaml`, `k8s/networkpolicy.yaml`, `k8s/configmap.yaml`, `k8s/secret.yaml` e `k8s/ingress.yaml`. Não explique o código, apenas gere os arquivos completos. Todos os manifests DEVEM incluir `namespace: demo-app-mba`.
