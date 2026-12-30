@@ -1,0 +1,7 @@
+# RECONSTRUIDO: arquivo nao aberto na aula; espelha observability/namespace.yml.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: openwebui
+  labels:
+    app.kubernetes.io/part-of: observability-stack

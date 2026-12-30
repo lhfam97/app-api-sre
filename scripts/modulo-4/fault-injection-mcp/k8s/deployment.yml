@@ -1,0 +1,45 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fault-injection-mcp
+  namespace: observability
+  labels:
+    app: fault-injection-mcp
+    tier: demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fault-injection-mcp
+  template:
+    metadata:
+      labels:
+        app: fault-injection-mcp
+        tier: demo
+    spec:
+      serviceAccountName: fault-injection-sa
+      containers:
+        - name: fault-injection-mcp
+          image: fault-injection-mcp:latest
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8000
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "128Mi"
+              cpu: "200m"

@@ -1,0 +1,174 @@
+# Substitui modulo-3/referencia/k8s/openwebui/mcpo.yml a partir do modulo 4 (aula "Deploy do Servico").
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mcpo-config
+  namespace: openwebui
+data:
+  mcpo-config.json: |
+    {
+      "mcpServers": {
+        "kubernetes": {
+          "command": "npx",
+          "args": ["-y", "mcp-server-kubernetes"],
+          "env": {
+            "ALLOW_ONLY_NON_DESTRUCTIVE_TOOLS": "true"
+          }
+        },
+        "prometheus": {
+          "command": "npx",
+          "args": ["-y", "mcp-prometheus"],
+          "env": {
+            "PROMETHEUS_URL": "http://prometheus.observability.svc.cluster.local:9090"
+          }
+        },
+        "loki": {
+          "command": "npx",
+          "args": ["-y", "@elad12390/loki-mcp"],
+          "env": {
+            "LOKI_URL": "http://loki.observability.svc.cluster.local:3100"
+          }
+        }
+      }
+    }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mcpo
+  namespace: openwebui
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mcpo-reader
+rules:
+  # Read access to core resources
+  - apiGroups: [""]
+    resources:
+      - pods
+      - pods/log
+      - pods/exec
+      - pods/portforward
+      - events
+      - namespaces
+      - services
+      - endpoints
+      - persistentvolumeclaims
+      - configmaps
+      - secrets
+      - nodes
+    verbs:
+      - get
+      - list
+      - watch
+  # Write access for kubectl_rollout, kubectl_scale, kubectl_patch, kubectl_apply
+  - apiGroups: [""]
+    resources:
+      - pods
+      - services
+      - configmaps
+    verbs:
+      - create
+      - update
+      - patch
+  - apiGroups: ["apps"]
+    resources:
+      - deployments
+      - replicasets
+      - statefulsets
+      - daemonsets
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - patch
+  # verbs de batch: "get" e "patch" lidos na aula; os do meio RECONSTRUIDOS
+  - apiGroups: ["batch"]
+    resources:
+      - jobs
+      - cronjobs
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - patch
+  - apiGroups: ["networking.k8s.io"]
+    resources:
+      - networkpolicies
+      - ingresses
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups: ["metrics.k8s.io"]
+    resources:
+      - pods
+      - nodes
+    verbs:
+      - get
+      - list
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: mcpo-reader-binding
+subjects:
+  - kind: ServiceAccount
+    name: mcpo
+    namespace: openwebui
+roleRef:
+  kind: ClusterRole
+  name: mcpo-reader
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcpo
+  namespace: openwebui
+  labels:
+    app: mcpo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mcpo
+  template:
+    metadata:
+      labels:
+        app: mcpo
+    spec:
+      serviceAccountName: mcpo
+      containers:
+        - name: mcpo
+          image: mcpo:latest
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8000
+          volumeMounts:
+            - name: config
+              mountPath: /app/mcpo-config.json
+              subPath: mcpo-config.json
+      volumes:
+        - name: config
+          configMap:
+            name: mcpo-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcpo
+  namespace: openwebui
+  labels:
+    app: mcpo
+spec:
+  selector:
+    app: mcpo
+  ports:
+    - port: 8000
+      targetPort: 8000

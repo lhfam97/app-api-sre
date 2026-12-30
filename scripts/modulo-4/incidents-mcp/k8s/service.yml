@@ -1,0 +1,29 @@
+# RECONSTRUIDO: o PVC existe na aula (linhas 1-11), mas nome e tamanho nao ficam visiveis.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: incidents-mcp-data
+  namespace: observability
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: incidents-mcp
+  namespace: observability
+  labels:
+    app: incidents-mcp
+    tier: governance
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8000
+      targetPort: 8000
+      protocol: TCP
+  selector:
+    app: incidents-mcp

@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: incidents-mcp
+  namespace: observability
+  labels:
+    app: incidents-mcp
+    tier: governance
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: incidents-mcp
+  template:
+    metadata:
+      labels:
+        app: incidents-mcp
+        tier: governance
+    spec:
+      containers:
+        - name: incidents-mcp
+          image: incidents-mcp:latest
+          # RECONSTRUIDO daqui ate o fim: a aula so mostra as linhas acima.
+          # Baseado no deployment do fault-injection-mcp e nos caminhos /data do server.py.
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8000
+          env:
+            - name: AUDIT_LOG_PATH
+              value: /data/audit_log.jsonl
+            - name: KILL_SWITCH_FILE
+              value: /data/kill_switch_status.json
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "128Mi"
+              cpu: "200m"
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: incidents-mcp-data

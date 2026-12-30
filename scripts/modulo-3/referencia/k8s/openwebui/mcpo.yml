@@ -1,0 +1,131 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mcpo-config
+  namespace: openwebui
+data:
+  mcpo-config.json: |
+    {
+      "mcpServers": {
+        "kubernetes": {
+          "command": "npx",
+          "args": ["-y", "@strowk/mcp-k8s"]
+        },
+        "prometheus": {
+          "command": "npx",
+          "args": ["-y", "mcp-prometheus"],
+          "env": {
+            "PROMETHEUS_URL": "http://prometheus.observability.svc.cluster.local:9090"
+          }
+        },
+        "loki": {
+          "command": "npx",
+          "args": ["-y", "@elad12390/loki-mcp"],
+          "env": {
+            "LOKI_URL": "http://loki.observability.svc.cluster.local:3100"
+          }
+        }
+      }
+    }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mcpo
+  namespace: openwebui
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mcpo-reader
+rules:
+  - apiGroups: [""]
+    resources:
+      - pods
+      - pods/log
+      - events
+      - namespaces
+      - services
+      - configmaps
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups: ["apps"]
+    resources:
+      - deployments
+      - replicasets
+      - statefulsets
+      - daemonsets
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups: ["batch"]
+    resources:
+      - jobs
+      - cronjobs
+    verbs:
+      - get
+      - list
+      - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: mcpo-reader-binding
+subjects:
+  - kind: ServiceAccount
+    name: mcpo
+    namespace: openwebui
+roleRef:
+  kind: ClusterRole
+  name: mcpo-reader
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcpo
+  namespace: openwebui
+  labels:
+    app: mcpo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mcpo
+  template:
+    metadata:
+      labels:
+        app: mcpo
+    spec:
+      serviceAccountName: mcpo
+      containers:
+        - name: mcpo
+          image: mcpo:latest
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8000
+          volumeMounts:
+            - name: config
+              mountPath: /app/mcpo-config.json
+              subPath: mcpo-config.json
+      volumes:
+        - name: config
+          configMap:
+            name: mcpo-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcpo
+  namespace: openwebui
+  labels:
+    app: mcpo
+spec:
+  selector:
+    app: mcpo
+  ports:
+    - port: 8000
+      targetPort: 8000
